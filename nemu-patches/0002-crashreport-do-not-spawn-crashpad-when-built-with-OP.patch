@@ -1,0 +1,43 @@
+From 4e9f04d6c690cce0acf171035bae77821b689136 Mon Sep 17 00:00:00 2001
+From: Ridwan <mmadwn@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 01:08:08 +0700
+Subject: [PATCH 2/6] crashreport: do not spawn crashpad when built with
+ OPTION_CRASHUPLOAD=NONE
+
+The handler always started and pointed at clients2.google.com; the build
+option only disabled symbol upload. Skip initialization entirely.
+---
+ android/emu/crashreport/CMakeLists.txt                        | 4 ++++
+ .../crashreport/src/android/crashreport/CrashSytemInit.cpp    | 4 ++++
+ 2 files changed, 8 insertions(+)
+
+diff --git a/android/emu/crashreport/CMakeLists.txt b/android/emu/crashreport/CMakeLists.txt
+index 534658c7..7228cff0 100644
+--- a/android/emu/crashreport/CMakeLists.txt
++++ b/android/emu/crashreport/CMakeLists.txt
+@@ -20,6 +20,10 @@ target_include_directories(android-emu-crash-initializer PRIVATE src
+                            PUBLIC include)
+ target_compile_options(android-emu-crash-initializer
+                        PRIVATE -Wno-extern-c-compat PUBLIC -Wno-macro-redefined)
++if(OPTION_CRASHUPLOAD STREQUAL "NONE")
++  target_compile_definitions(android-emu-crash-initializer
++                             PRIVATE NEMU_DISABLE_CRASH_REPORTING)
++endif()
+ 
+ android_add_library(
+   TARGET android-emu-crashreport
+diff --git a/android/emu/crashreport/src/android/crashreport/CrashSytemInit.cpp b/android/emu/crashreport/src/android/crashreport/CrashSytemInit.cpp
+index b0ffd4ce..42295e72 100644
+--- a/android/emu/crashreport/src/android/crashreport/CrashSytemInit.cpp
++++ b/android/emu/crashreport/src/android/crashreport/CrashSytemInit.cpp
+@@ -71,6 +71,10 @@ public:
+     bool active() const { return mInitialized; }
+ 
+     bool initialize() {
++#ifdef NEMU_DISABLE_CRASH_REPORTING
++        // Built without crash upload: never spawn crashpad_handler.
++        return false;
++#endif
+         if (mInitialized) {
+             return false;
+         }

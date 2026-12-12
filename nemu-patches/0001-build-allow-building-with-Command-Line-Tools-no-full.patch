@@ -1,0 +1,56 @@
+From 0fd3187c3425cadd68e8e44869171af7555f9205 Mon Sep 17 00:00:00 2001
+From: Ridwan <mmadwn@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 21:50:30 +0700
+Subject: [PATCH 1/6] build: allow building with Command Line Tools (no full
+ Xcode)
+
+Derive the macOS SDK from xcrun and use a host clang bindir when
+NEMU_CLANG_BINDIR is set. Upstream assumed xcodebuild and Google's
+prebuilt clang-r487747c; the fork must build on CLT-only machines.
+---
+ .../scripts/unix/gen-android-sdk-toolchain.sh | 22 ++++++++++++++-----
+ 1 file changed, 17 insertions(+), 5 deletions(-)
+
+diff --git a/android/scripts/unix/gen-android-sdk-toolchain.sh b/android/scripts/unix/gen-android-sdk-toolchain.sh
+index a6bb0f89..f01fbe62 100755
+--- a/android/scripts/unix/gen-android-sdk-toolchain.sh
++++ b/android/scripts/unix/gen-android-sdk-toolchain.sh
+@@ -786,13 +786,19 @@ fetch_dependencies_msvc() {
+ }
+ 
+ prepare_build_for_darwin_aarch64() {
+-    CLANG_BINDIR=$PREBUILT_TOOLCHAIN_DIR/bin
++    CLANG_BINDIR=${NEMU_CLANG_BINDIR:-$PREBUILT_TOOLCHAIN_DIR/bin}
+     OSX_VERSION=$(sw_vers -productVersion)
+     OSX_DEPLOYMENT_TARGET=10.16
+     OSX_SDK_SUPPORTED="10.11 10.12 10.13 10.14 10.15 10.16 11.0 11.1 11.2 11.3 11.4 11.5 11.6 12.0 12.1 12.3 13.0 13.1 13.3 14.0 14.2 14.4 14.5 15.0 15.1"
+-    OSX_SDK_INSTALLED_LIST=$(xcodebuild -showsdks 2>/dev/null | \
+-            grep --color=never macosx | sed -e "s/.*macosx10\.//g" | sort -n | \
+-            sed -e 's/^/10./g' | tr '\n' ' ')
++    if command -v xcodebuild >/dev/null 2>&1 && xcodebuild -version >/dev/null 2>&1; then
++        OSX_SDK_INSTALLED_LIST=$(xcodebuild -showsdks 2>/dev/null | \
++                grep --color=never macosx | sed -e "s/.*macosx10\.//g" | sort -n | \
++                sed -e 's/^/10./g' | tr '\n' ' ')
++    else
++        # Command Line Tools only: derive the SDK straight from xcrun.
++        OSX_SDK_INSTALLED_LIST=$(xcrun --show-sdk-version 2>/dev/null)
++        OSX_SDK_SUPPORTED="$OSX_SDK_SUPPORTED $OSX_SDK_INSTALLED_LIST"
++    fi
+     if [ -z "$OSX_SDK_INSTALLED_LIST" ]; then
+         panic "Please install XCode on this machine!"
+     fi
+@@ -812,7 +818,13 @@ prepare_build_for_darwin_aarch64() {
+     XCODE_PATH=$(xcode-select -print-path 2>/dev/null)
+     log "OSX: XCode path: $XCODE_PATH"
+ 
+-    OSX_SDK_ROOT=$XCODE_PATH/Platforms/MacOSX.platform/Developer/SDKs/MacOSX${OSX_SDK_VERSION}.sdk
++    OSX_SDK_ROOT=
++    if ! command -v xcodebuild >/dev/null 2>&1 || ! xcodebuild -version >/dev/null 2>&1; then
++        OSX_SDK_ROOT=$(xcrun --show-sdk-path 2>/dev/null)
++    fi
++    if [ -z "$OSX_SDK_ROOT" ]; then
++        OSX_SDK_ROOT=$XCODE_PATH/Platforms/MacOSX.platform/Developer/SDKs/MacOSX${OSX_SDK_VERSION}.sdk
++    fi
+     log "OSX: Looking for $OSX_SDK_ROOT"
+     if [ ! -d "$OSX_SDK_ROOT" ]; then
+         OSX_SDK_ROOT=/Developer/SDKs/MacOSX${OSX_SDK_VERSION}.sdk
